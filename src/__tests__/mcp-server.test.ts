@@ -37,6 +37,7 @@ function createApi() {
     getConversation: vi.fn().mockResolvedValue(conversation),
     addThread: vi.fn().mockResolvedValue({ id: 77 }),
     updateConversation: vi.fn().mockResolvedValue(undefined),
+    createConversation: vi.fn().mockResolvedValue({ ticketId: '456', draftId: 89 }),
     createDraftReply: vi.fn().mockResolvedValue({ id: 88 }),
     searchConversations: vi.fn().mockResolvedValue({
       _embedded: { conversations: [conversation] },
@@ -222,11 +223,11 @@ describe('buildServer', () => {
     vi.unstubAllEnvs();
   });
 
-  it('registers the nine tools without declared output schemas', () => {
+  it('registers the ten tools without declared output schemas', () => {
     const server = buildServer({ api: createApi() as never });
     const tools = registeredTools(server);
 
-    expect(Object.keys(tools)).toHaveLength(9);
+    expect(Object.keys(tools)).toHaveLength(10);
     expect(Object.values(tools).every((tool) => tool.outputSchema === undefined)).toBe(true);
   });
 
@@ -236,6 +237,7 @@ describe('buildServer', () => {
       'freescout_add_note',
       'freescout_update_ticket',
       'freescout_create_draft_reply',
+      'freescout_create_conversation',
       'freescout_tags',
     ];
     for (const [name, tool] of Object.entries(tools)) {
@@ -247,15 +249,17 @@ describe('buildServer', () => {
     }
   });
 
-  it('preserves the eight tool behaviors and structured content where it is stable', async () => {
+  it('preserves tool behaviors and structured content where it is stable', async () => {
     const api = createApi();
     const tools = registeredTools(buildServer({ api: api as never, defaultUserId: 7 }));
 
     const ticket = await execute(tools, 'freescout_get_ticket', { ticket: '#123' });
     const analysis = await execute(tools, 'freescout_analyze_ticket', { ticket: '123' });
+    const attachments = [{ fileName: 'log.txt', mimeType: 'text/plain', data: 'SGk=' }];
     const note = await execute(tools, 'freescout_add_note', {
       ticket: '123',
       note: 'Investigating',
+      attachments,
     });
     const update = await execute(tools, 'freescout_update_ticket', {
       ticket: '123',
@@ -266,6 +270,14 @@ describe('buildServer', () => {
     const draft = await execute(tools, 'freescout_create_draft_reply', {
       ticket: '123',
       replyText: 'Thanks for the report.',
+      attachments,
+    });
+    const newTicket = await execute(tools, 'freescout_create_conversation', {
+      mailboxId: 1,
+      customerEmail: 'customer@example.org',
+      subject: 'Welcome',
+      text: 'Hello',
+      attachments,
     });
     const context = await execute(tools, 'freescout_get_ticket_context', { ticket: '123' });
     const search = await execute(tools, 'freescout_search_tickets', { status: 'active' });
@@ -276,6 +288,12 @@ describe('buildServer', () => {
     expect(note.structuredContent).toMatchObject({ success: true, ticketId: '123' });
     expect(update.structuredContent).toMatchObject({ success: true, ticketId: '123' });
     expect(draft.structuredContent).toMatchObject({ success: true, draftId: 88 });
+    expect(newTicket.structuredContent).toMatchObject({
+      success: true,
+      ticketId: '456',
+      draft: true,
+      draftId: 89,
+    });
     expect(context.structuredContent).toBeUndefined();
     expect(search.structuredContent).toBeUndefined();
     // totalCount must read the FreeScout `page.totalElements` key, not a
@@ -283,17 +301,22 @@ describe('buildServer', () => {
     const searchText = (search.content as Array<{ type: string; text: string }>)[0].text;
     expect(JSON.parse(searchText).totalCount).toBe(1);
     expect(mailboxes.structuredContent).toBeUndefined();
-    expect(api.addThread).toHaveBeenCalledWith('123', 'note', 'Investigating', 7);
+    expect(api.addThread).toHaveBeenCalledWith('123', 'note', 'Investigating', 7, undefined, {
+      attachments,
+    });
     expect(api.updateConversation).toHaveBeenCalledWith('123', {
       status: 'pending',
       assignTo: 11,
       byUser: 9,
     });
-    expect(api.createDraftReply).toHaveBeenCalledWith(
-      '123',
-      'Thanks for the report.',
-      7,
-      conversation.to ? { to: conversation.to, cc: conversation.cc, bcc: conversation.bcc } : {}
+    expect(api.createDraftReply).toHaveBeenCalledWith('123', 'Thanks for the report.', 7, {
+      to: conversation.to,
+      cc: conversation.cc,
+      bcc: conversation.bcc,
+      attachments,
+    });
+    expect(api.createConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 7, attachments })
     );
   });
 });
@@ -314,10 +337,10 @@ describe('buildServer without FreeScout credentials', () => {
     vi.unstubAllGlobals();
   });
 
-  it('builds the server and registers all nine tools', () => {
+  it('builds the server and registers all ten tools', () => {
     const tools = registeredTools(buildServer());
 
-    expect(Object.keys(tools)).toHaveLength(9);
+    expect(Object.keys(tools)).toHaveLength(10);
   });
 
   it.each([
@@ -325,6 +348,10 @@ describe('buildServer without FreeScout credentials', () => {
     ['freescout_analyze_ticket', { ticket: '123' }],
     ['freescout_add_note', { ticket: '123', note: 'Investigating' }],
     ['freescout_update_ticket', { ticket: '123', status: 'closed' }],
+    [
+      'freescout_create_conversation',
+      { mailboxId: 1, subject: 'Hi', customerEmail: 'a@b.co', text: 'Hi' },
+    ],
     ['freescout_create_draft_reply', { ticket: '123', replyText: 'Hello' }],
     ['freescout_get_ticket_context', { ticket: '123' }],
     ['freescout_search_tickets', { subject: 'checkout' }],

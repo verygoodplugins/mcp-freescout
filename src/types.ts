@@ -9,6 +9,39 @@ export const AttachmentSchema = z.object({
   url: z.string().optional(),
 });
 
+export const AttachmentUploadsSchema = z
+  .array(
+    z.strictObject({
+      fileName: z
+        .string()
+        .trim()
+        .min(1)
+        .regex(/^[^/\\\r\n\0]+$/),
+      mimeType: z.string().regex(/^[^\s/]+\/[^\s/]+$/),
+      data: z.base64().min(1).describe('Base64-encoded file contents, without a data URL prefix'),
+    })
+  )
+  .optional();
+
+export const CreateConversationInputSchema = z.strictObject({
+  mailboxId: z.int().positive(),
+  customerEmail: z.email(),
+  subject: z
+    .string()
+    .trim()
+    .min(1)
+    .regex(/^[^\r\n]+$/),
+  text: z.string().trim().min(1).describe('Message body, supports Markdown'),
+  type: z.enum(['email', 'phone', 'chat']).default('email'),
+  userId: z.int().positive().optional().describe('Author, defaults to FREESCOUT_DEFAULT_USER_ID'),
+  assignTo: z.int().positive().optional(),
+  status: z.enum(['active', 'pending', 'closed']).optional(),
+  to: z.array(z.email()).optional().describe('Defaults to the customer email'),
+  cc: z.array(z.email()).optional(),
+  bcc: z.array(z.email()).optional(),
+  attachments: AttachmentUploadsSchema,
+});
+
 export const ThreadSchema = z.object({
   id: z.number(),
   type: z.enum(['customer', 'message', 'note']).optional(),
@@ -189,6 +222,7 @@ export const TagPageSchema = z
   .passthrough();
 
 // TypeScript types inferred from Zod schemas
+export type CreateConversationInput = z.infer<typeof CreateConversationInputSchema>;
 export type FreeScoutAttachment = z.infer<typeof AttachmentSchema>;
 export type FreeScoutThread = z.infer<typeof ThreadSchema>;
 export type FreeScoutCustomer = z.infer<typeof CustomerSchema>;

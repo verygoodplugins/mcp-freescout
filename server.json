@@ -72,7 +72,7 @@
     },
     {
       "name": "freescout_create_conversation",
-      "description": "Start a ticket with an internal note and an unsent draft reply for manual review"
+      "description": "Start a ticket with an unsent draft message for manual review"
     },
     {
       "name": "freescout_create_draft_reply",

@@ -19,8 +19,6 @@ type CreatedThread = Omit<FreeScoutThread, 'id'> & { id?: number };
 
 interface ThreadOptions extends FreeScoutRecipients {
   attachments?: CreateConversation["attachments"];
-  imported?: boolean;
-  status?: CreateConversation["status"];
 }
 
 async function parseCreatedResource<T extends { id?: number }>(response: Response): Promise<T> {
@@ -411,8 +409,7 @@ export class FreeScoutAPI {
 
   async createConversation(input: CreateConversation & { userId: number }) {
     const { mailboxId, type, subject, customerEmail, userId, status, assignTo, text } = input;
-    // FreeScout documents draft state only on the separate create-thread endpoint.
-    // Keep the customer message and files out of the initial internal note.
+    // Suppress delivery even on instances that ignore the first thread's draft state.
     let conversation: { id?: number };
     try {
       conversation = await this.request<{ id?: number }>(
@@ -426,13 +423,24 @@ export class FreeScoutAPI {
           status,
           assignTo,
           imported: true,
-          threads: [{ type: "note", user: userId, text: "Conversation created for a draft reply." }],
+          threads: [
+            {
+              type: "message",
+              state: "draft",
+              user: userId,
+              text: this.formatForFreeScoutEditor(text),
+              to: input.to ?? [customerEmail],
+              cc: input.cc,
+              bcc: input.bcc,
+              attachments: input.attachments,
+            },
+          ],
         },
         parseCreatedResource
       );
     } catch (error) {
       throw new Error(
-        "Could not confirm conversation creation. No draft was added. Check for an existing ticket before retrying.",
+        "Could not confirm conversation creation. Check for an existing ticket before retrying.",
         { cause: error }
       );
     }
@@ -440,33 +448,32 @@ export class FreeScoutAPI {
     const id = conversation?.id;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
       throw new Error(
-        "FreeScout created the conversation without returning a usable ID. No draft was added. Find the existing ticket before retrying."
+        "FreeScout created the conversation without returning a usable ID. Find the existing ticket before retrying."
       );
     }
     const ticketId = String(id);
 
-    let reply: CreatedThread;
+    // The creation response may only contain a ticket ID. Verify the saved
+    // message before reporting success, without repeating the write.
+    let saved: FreeScoutConversation;
     try {
-      reply = await this.createDraftReply(ticketId, text, userId, {
-        to: input.to ?? [customerEmail],
-        cc: input.cc,
-        bcc: input.bcc,
-        attachments: input.attachments,
-        imported: true,
-        status,
-      });
+      saved = await this.getConversation(ticketId);
     } catch (error) {
       throw new Error(
-        `Created ticket #${ticketId} but could not confirm the draft. Check this ticket before retrying the reply. Do not create another conversation.`,
+        `Created ticket #${ticketId} but could not read it back. Check the existing ticket before retrying.`,
         { cause: error }
       );
     }
-    if (reply.state !== undefined && reply.state !== "draft") {
+    const threads = saved?._embedded?.threads;
+    const messages = Array.isArray(threads)
+      ? threads.filter((thread) => thread?.type === "message")
+      : [];
+    if (saved?.id !== id || messages.length !== 1 || messages[0].state !== "draft") {
       throw new Error(
-        `Created ticket #${ticketId} but FreeScout reported a non-draft reply. Check the ticket before taking further action.`
+        `Created ticket #${ticketId} but could not verify a draft message. Check the ticket before taking further action.`
       );
     }
-    return { ticketId, draftId: reply.id ?? null };
+    return { ticketId, draftId: messages[0].id ?? null };
   }
 
   async addThread(
@@ -486,8 +493,6 @@ export class FreeScoutAPI {
       cc: options?.cc,
       bcc: options?.bcc,
       attachments: options?.attachments,
-      imported: options?.imported,
-      status: options?.status,
     };
 
     return this.request<CreatedThread>(

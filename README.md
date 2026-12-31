@@ -241,7 +241,7 @@ Update ticket status and/or assignment.
 
 #### `freescout_create_conversation`
 
-Start a new ticket with a draft reply for manual review. Supply `mailboxId`, `subject`, `customerEmail` and `text`. Markdown is converted to HTML as for draft replies.
+Start a new ticket with a draft message for manual review. Supply `mailboxId`, `subject`, `customerEmail` and `text`. Markdown is converted to HTML as for draft replies.
 
 ```json
 {
@@ -253,12 +253,12 @@ Start a new ticket with a draft reply for manual review. Supply `mailboxId`, `su
 }
 ```
 
-- **This tool only creates drafts for manual sending.** The server creates a ticket with a permanent internal note, then adds a draft reply. Both writes use `imported: true` to suppress outgoing email and notifications. Only the reply is a draft.
+- **This tool only creates drafts for manual sending.** The first and only thread is a message with `state: "draft"`. The ticket itself is published. The request uses `imported: true` to suppress outgoing email and notifications.
 - `type` defaults to `email` and also accepts `phone` or `chat`. Set `status` to `active`, `pending` or `closed` and `assignTo` to an agent ID if needed. The author `userId` defaults to `FREESCOUT_DEFAULT_USER_ID`.
 - `to` defaults to the customer email. `to`, `cc` and `bcc` accept arrays of email addresses.
 - `attachments` accepts files with a filename, MIME type and raw base64 data. Local paths and URLs are unsupported.
 
-The result includes `ticketId`, `draft: true` and `draftId` (null if unavailable). If the second request fails, check the existing ticket for a draft before using `freescout_create_draft_reply` on that ticket. Repeating creation can duplicate the ticket.
+The result includes `ticketId`, `draft: true` and `draftId` (null if unavailable). The server reads the ticket back to verify the message is a draft. If verification fails, inspect the existing ticket before retrying to avoid duplicates.
 
 #### `freescout_create_draft_reply`
 

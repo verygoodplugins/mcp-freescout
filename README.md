@@ -249,17 +249,16 @@ Start a new ticket with a draft reply for manual review. Supply `mailboxId`, `su
   "subject": "Welcome",
   "customerEmail": "client@example.org",
   "text": "**Hello** and welcome!",
-  "draft": true,
   "attachments": [{ "fileName": "hello.txt", "mimeType": "text/plain", "data": "SGk=" }]
 }
 ```
 
-- **Drafts are the default.** The server creates a ticket with a permanent internal note, then adds a draft reply. Both writes use `imported: true` to suppress outgoing email and notifications. Only the reply is a draft. **Setting `draft: false` publishes immediately and may send email.**
+- **This tool only creates drafts for manual sending.** The server creates a ticket with a permanent internal note, then adds a draft reply. Both writes use `imported: true` to suppress outgoing email and notifications. Only the reply is a draft.
 - `type` defaults to `email` and also accepts `phone` or `chat`. Set `status` to `active`, `pending` or `closed` and `assignTo` to an agent ID if needed. The author `userId` defaults to `FREESCOUT_DEFAULT_USER_ID`.
 - `to` defaults to the customer email. `to`, `cc` and `bcc` accept arrays of email addresses.
 - `attachments` accepts files with a filename, MIME type and raw base64 data. Local paths and URLs are unsupported.
 
-The result includes `ticketId`, `draft` and `draftId` (null if unavailable or published). If the second request fails, check the existing ticket for a draft before using `freescout_create_draft_reply` on that ticket. Repeating creation can duplicate the ticket.
+The result includes `ticketId`, `draft: true` and `draftId` (null if unavailable). If the second request fails, check the existing ticket for a draft before using `freescout_create_draft_reply` on that ticket. Repeating creation can duplicate the ticket.
 
 #### `freescout_create_draft_reply`
 

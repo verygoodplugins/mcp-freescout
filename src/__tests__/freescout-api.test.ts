@@ -489,7 +489,7 @@ describe('FreeScoutAPI', () => {
       userId: 7,
     };
 
-    it("defaults to an imported note followed by an unsent draft with the files", async () => {
+    it("creates an imported note followed by an unsent draft with the files", async () => {
       mockFetch
         .mockResolvedValueOnce(new Response(null, { status: 201, headers: { "Resource-ID": "12" } }))
         .mockResolvedValueOnce(new Response(null, { status: 201, headers: { "Resource-ID": "15" } }));
@@ -525,22 +525,9 @@ describe('FreeScoutAPI', () => {
       });
     });
 
-    it("publishes in one request only when explicitly requested", async () => {
-      mockFetch.mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }));
-      const to = ["contact@example.org"];
-      await api.createConversation({ ...input, to, draft: false });
-      expect(mockFetch).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
-        imported: false,
-        threads: [{ type: "message", user: 7, to, attachments: input.attachments }],
-      });
-    });
-
-    it("warns about possible delivery without retrying an ambiguous publish", async () => {
+    it("never replays an ambiguous first request", async () => {
       mockFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-      await expect(api.createConversation({ ...input, draft: false })).rejects.toThrow(
-        "may already have been sent"
-      );
+      await expect(api.createConversation(input)).rejects.toThrow("Check for an existing ticket");
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 

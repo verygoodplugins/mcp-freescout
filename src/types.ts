@@ -28,10 +28,6 @@ export const CreateConversationSchema = z.strictObject({
   userId: z.int().positive().optional().describe("Author, defaults to FREESCOUT_DEFAULT_USER_ID"),
   assignTo: z.int().positive().optional(),
   status: z.enum(["active", "pending", "closed"]).optional(),
-  draft: z
-    .boolean()
-    .default(true)
-    .describe("Set false only to publish immediately. This may send email."),
   to: z.array(z.email()).optional().describe("Defaults to the customer email"),
   cc: z.array(z.email()).optional(),
   bcc: z.array(z.email()).optional(),

@@ -536,10 +536,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
   server.registerTool(
     "freescout_create_conversation",
     {
-      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-      title: "Create Conversation",
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      title: "Create Conversation with Draft Reply",
       description:
-        "Start a new FreeScout ticket with an internal note and an unsent draft reply by default. Setting draft to false publishes immediately and may send email.",
+        "Start a new FreeScout ticket with an internal note and an unsent draft reply. Review and send the draft manually in FreeScout.",
       inputSchema: CreateConversationSchema,
     },
     async (input) => {
@@ -548,12 +548,10 @@ export function buildServer(options: BuildServerOptions = {}): McpServer {
         ...input,
         userId: input.userId ?? defaultUserId,
       });
-      const message = input.draft
-        ? `Created ticket #${ticketId} with an internal note and a draft reply for review.`
-        : `Created ticket #${ticketId} with a published message.`;
+      const message = `Created ticket #${ticketId} with an internal note and a draft reply for review.`;
       return {
         content: [{ type: "text", text: message }],
-        structuredContent: { success: true, message, ticketId, draft: input.draft, draftId },
+        structuredContent: { success: true, message, ticketId, draft: true, draftId },
       };
     }
   );

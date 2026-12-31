@@ -155,13 +155,23 @@ it('answers initialize and tools/list without FreeScout credentials, then report
     expect(tools).toContain('freescout_tags');
     expect(tools).toContain('freescout_get_mailboxes');
 
+    const conversation = {
+      mailboxId: 1,
+      customerEmail: "customer@example.org",
+      subject: "Welcome",
+      text: "Hello",
+    };
+    const publish = await request(6, "tools/call", {
+      name: "freescout_create_conversation",
+      arguments: { ...conversation, draft: false },
+    });
+    expect(publish).toMatchObject({ result: { isError: true } });
+    expect(JSON.stringify(publish)).toContain("draft");
+
     const invalidUpload = await request(5, "tools/call", {
       name: "freescout_create_conversation",
       arguments: {
-        mailboxId: 1,
-        customerEmail: "customer@example.org",
-        subject: "Welcome",
-        text: "Hello",
+        ...conversation,
         attachments: [{ fileName: "hello.txt", mimeType: "text/plain", data: "bad!" }],
       },
     });

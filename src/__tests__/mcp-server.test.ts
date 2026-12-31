@@ -242,10 +242,7 @@ describe('buildServer', () => {
     for (const [name, tool] of Object.entries(tools)) {
       expect(tool.annotations).toMatchObject({
         readOnlyHint: !writes.includes(name),
-        destructiveHint:
-          name === 'freescout_update_ticket' ||
-          name === 'freescout_tags' ||
-          name === "freescout_create_conversation",
+        destructiveHint: name === 'freescout_update_ticket' || name === 'freescout_tags',
         openWorldHint: true,
       });
     }

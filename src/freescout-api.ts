@@ -411,19 +411,8 @@ export class FreeScoutAPI {
 
   async createConversation(input: CreateConversation & { userId: number }) {
     const { mailboxId, type, subject, customerEmail, userId, status, assignTo, text } = input;
-    const draft = input.draft !== false;
-    const recipients = {
-      to: input.to ?? [customerEmail],
-      cc: input.cc,
-      bcc: input.bcc,
-      attachments: input.attachments,
-    };
-
     // FreeScout documents draft state only on the separate create-thread endpoint.
     // Keep the customer message and files out of the initial internal note.
-    const firstThread = draft
-      ? { type: "note", user: userId, text: "Conversation created for a draft reply." }
-      : { type: "message", user: userId, text: this.formatForFreeScoutEditor(text), ...recipients };
     let conversation: { id?: number };
     try {
       conversation = await this.request<{ id?: number }>(
@@ -436,14 +425,14 @@ export class FreeScoutAPI {
           customer: { email: customerEmail },
           status,
           assignTo,
-          imported: draft,
-          threads: [firstThread],
+          imported: true,
+          threads: [{ type: "note", user: userId, text: "Conversation created for a draft reply." }],
         },
         parseCreatedResource
       );
     } catch (error) {
       throw new Error(
-        `Could not confirm conversation creation. ${draft ? "No draft was added." : "The message may already have been sent."} Check for an existing ticket before retrying.`,
+        "Could not confirm conversation creation. No draft was added. Check for an existing ticket before retrying.",
         { cause: error }
       );
     }
@@ -451,16 +440,18 @@ export class FreeScoutAPI {
     const id = conversation?.id;
     if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
       throw new Error(
-        `FreeScout created the conversation without returning a usable ID. ${draft ? "No draft was added." : "The message may already have been sent."} Find the existing ticket before retrying.`
+        "FreeScout created the conversation without returning a usable ID. No draft was added. Find the existing ticket before retrying."
       );
     }
     const ticketId = String(id);
-    if (!draft) return { ticketId, draftId: null };
 
     let reply: CreatedThread;
     try {
       reply = await this.createDraftReply(ticketId, text, userId, {
-        ...recipients,
+        to: input.to ?? [customerEmail],
+        cc: input.cc,
+        bcc: input.bcc,
+        attachments: input.attachments,
         imported: true,
         status,
       });

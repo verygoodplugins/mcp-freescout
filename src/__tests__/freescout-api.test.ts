@@ -1,5 +1,5 @@
 import { FreeScoutAPI } from '../freescout-api.js';
-import { ConversationSchema, ThreadSchema, CustomerSchema } from '../types.js';
+import { CreateConversationSchema, ConversationSchema, ThreadSchema, CustomerSchema } from '../types.js';
 import { vi } from 'vitest';
 
 // Mock fetch globally
@@ -470,6 +470,100 @@ describe('FreeScoutAPI', () => {
       });
 
       await expect(api.updateConversation('123', { status: 'closed' })).rejects.toThrow();
+    });
+  });
+
+  describe("createConversation", () => {
+    const input = {
+      ...CreateConversationSchema.parse({
+        mailboxId: 2,
+        subject: "Welcome",
+        customerEmail: "client@example.org",
+        text: "**Hello**",
+        cc: ["team@example.org"],
+        bcc: ["audit@example.org"],
+        attachments: [{ fileName: "hello.txt", mimeType: "text/plain", data: "SGk=" }],
+        status: "active",
+        assignTo: 4,
+      }),
+      userId: 7,
+    };
+
+    it("defaults to an imported note followed by an unsent draft with the files", async () => {
+      mockFetch
+        .mockResolvedValueOnce(new Response(null, { status: 201, headers: { "Resource-ID": "12" } }))
+        .mockResolvedValueOnce(new Response(null, { status: 201, headers: { "Resource-ID": "15" } }));
+
+      await expect(api.createConversation(input)).resolves.toEqual({ ticketId: "12", draftId: 15 });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      const [[url, create], [threadUrl, reply]] = mockFetch.mock.calls;
+      expect(url).toBe(`${mockBaseUrl}/api/conversations`);
+      expect(create.method).toBe("POST");
+      expect(JSON.parse(create.body)).toEqual({
+        type: "email",
+        mailboxId: 2,
+        subject: "Welcome",
+        customer: { email: input.customerEmail },
+        status: "active",
+        assignTo: 4,
+        imported: true,
+        threads: [{ type: "note", user: 7, text: "Conversation created for a draft reply." }],
+      });
+      expect(threadUrl).toBe(`${url}/12/threads`);
+      expect(reply.method).toBe("POST");
+      expect(JSON.parse(reply.body)).toEqual({
+        type: "message",
+        user: 7,
+        text: expect.stringContaining("<strong>Hello</strong>"),
+        state: "draft",
+        imported: true,
+        status: "active",
+        to: [input.customerEmail],
+        cc: input.cc,
+        bcc: input.bcc,
+        attachments: input.attachments,
+      });
+    });
+
+    it("publishes in one request only when explicitly requested", async () => {
+      mockFetch.mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }));
+      const to = ["contact@example.org"];
+      await api.createConversation({ ...input, to, draft: false });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toMatchObject({
+        imported: false,
+        threads: [{ type: "message", user: 7, to, attachments: input.attachments }],
+      });
+    });
+
+    it("warns about possible delivery without retrying an ambiguous publish", async () => {
+      mockFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(api.createConversation({ ...input, draft: false })).rejects.toThrow(
+        "may already have been sent"
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not claim a draft when FreeScout reports a published thread", async () => {
+      mockFetch
+        .mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }))
+        .mockResolvedValueOnce(Response.json({ id: 15, state: "published" }, { status: 201 }));
+      await expect(api.createConversation(input)).rejects.toThrow(/ticket #12.*non-draft/);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops if the new ticket has no usable ID", async () => {
+      mockFetch.mockResolvedValueOnce(new Response(null, { status: 201 }));
+      await expect(api.createConversation(input)).rejects.toThrow("No draft was added");
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports the existing ticket and never replays an ambiguous draft write", async () => {
+      mockFetch
+        .mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(api.createConversation(input)).rejects.toThrow("Created ticket #12");
+      expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });
 

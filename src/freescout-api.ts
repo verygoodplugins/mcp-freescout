@@ -1,4 +1,5 @@
 import type {
+  CreateConversation,
   FreeScoutConversation,
   FreeScoutApiResponse,
   FreeScoutRecipients,
@@ -16,7 +17,13 @@ interface RetryOptions {
 
 type CreatedThread = Omit<FreeScoutThread, 'id'> & { id?: number };
 
-async function parseCreatedThread(response: Response): Promise<CreatedThread> {
+interface ThreadOptions extends FreeScoutRecipients {
+  attachments?: CreateConversation["attachments"];
+  imported?: boolean;
+  status?: CreateConversation["status"];
+}
+
+async function parseCreatedResource<T extends { id?: number }>(response: Response): Promise<T> {
   const text = await response.text();
   let value: unknown = {};
   if (text.trim()) {
@@ -24,24 +31,24 @@ async function parseCreatedThread(response: Response): Promise<CreatedThread> {
       value = JSON.parse(text);
     } catch (error) {
       throw new SyntaxError(
-        'FreeScout confirmed thread creation but returned malformed JSON; do not retry creation solely because of this error.',
+        'FreeScout confirmed creation but returned malformed JSON; do not retry creation solely because of this error.',
         { cause: error }
       );
     }
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(
-      'FreeScout confirmed thread creation but returned an invalid response; do not retry creation solely because of this error.'
+      'FreeScout confirmed creation but returned an invalid response; do not retry creation solely because of this error.'
     );
   }
-  const thread = value as CreatedThread;
+  const resource = value as T;
   const header = response.headers.get('Resource-ID');
   const headerId = header && /^\d+$/.test(header) ? Number(header) : undefined;
   const isUsableId = (id: unknown): id is number =>
     typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
-  if (isUsableId(thread.id)) return thread;
-  if (isUsableId(headerId)) return { ...thread, id: headerId };
-  const withoutId = { ...thread };
+  if (isUsableId(resource.id)) return resource;
+  if (isUsableId(headerId)) return { ...resource, id: headerId };
+  const withoutId = { ...resource };
   delete withoutId.id;
   return withoutId;
 }
@@ -319,7 +326,7 @@ export class FreeScoutAPI {
     body?: unknown,
     parseCreated?: (response: Response) => Promise<T>
   ): Promise<T> {
-    const result = await this.retryWithBackoff(async () => {
+    const sendRequest = async () => {
       const url = `${this.baseUrl}/api${path}`;
 
       const headers: Record<string, string> = {
@@ -373,13 +380,17 @@ export class FreeScoutAPI {
 
         throw error;
       }
-    });
+    };
+    // A failed response can follow a successful POST. Replaying could send duplicate mail.
+    const result = method === "POST" ? await sendRequest() : await this.retryWithBackoff(sendRequest);
     if (result.kind === 'data') return result.data;
     // Write response parsing happens outside the retry loop: a successful
     // write must not be repeated because its response is malformed or incomplete.
     const { response } = result;
+    if (parseCreated && (response.status === 201 || response.status === 204)) {
+      return parseCreated(response);
+    }
     if (response.status === 204) return undefined as T;
-    if (response.status === 201 && parseCreated) return parseCreated(response);
     return response.json() as Promise<T>;
   }
 
@@ -398,53 +409,101 @@ export class FreeScoutAPI {
     return { ...conversation, _embedded: embedded };
   }
 
+  async createConversation(input: CreateConversation & { userId: number }) {
+    const { mailboxId, type, subject, customerEmail, userId, status, assignTo, text } = input;
+    const draft = input.draft !== false;
+    const recipients = {
+      to: input.to ?? [customerEmail],
+      cc: input.cc,
+      bcc: input.bcc,
+      attachments: input.attachments,
+    };
+
+    // FreeScout documents draft state only on the separate create-thread endpoint.
+    // Keep the customer message and files out of the initial internal note.
+    const firstThread = draft
+      ? { type: "note", user: userId, text: "Conversation created for a draft reply." }
+      : { type: "message", user: userId, text: this.formatForFreeScoutEditor(text), ...recipients };
+    let conversation: { id?: number };
+    try {
+      conversation = await this.request<{ id?: number }>(
+        "/conversations",
+        "POST",
+        {
+          mailboxId,
+          type,
+          subject,
+          customer: { email: customerEmail },
+          status,
+          assignTo,
+          imported: draft,
+          threads: [firstThread],
+        },
+        parseCreatedResource
+      );
+    } catch (error) {
+      throw new Error(
+        `Could not confirm conversation creation. ${draft ? "No draft was added." : "The message may already have been sent."} Check for an existing ticket before retrying.`,
+        { cause: error }
+      );
+    }
+
+    const id = conversation?.id;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+      throw new Error(
+        `FreeScout created the conversation without returning a usable ID. ${draft ? "No draft was added." : "The message may already have been sent."} Find the existing ticket before retrying.`
+      );
+    }
+    const ticketId = String(id);
+    if (!draft) return { ticketId, draftId: null };
+
+    let reply: CreatedThread;
+    try {
+      reply = await this.createDraftReply(ticketId, text, userId, {
+        ...recipients,
+        imported: true,
+        status,
+      });
+    } catch (error) {
+      throw new Error(
+        `Created ticket #${ticketId} but could not confirm the draft. Check this ticket before retrying the reply. Do not create another conversation.`,
+        { cause: error }
+      );
+    }
+    if (reply.state !== undefined && reply.state !== "draft") {
+      throw new Error(
+        `Created ticket #${ticketId} but FreeScout reported a non-draft reply. Check the ticket before taking further action.`
+      );
+    }
+    return { ticketId, draftId: reply.id ?? null };
+  }
+
   async addThread(
     ticketId: string,
     type: 'note' | 'message' | 'customer',
     text: string,
     userId?: number,
     state?: 'draft' | 'published',
-    recipients?: FreeScoutRecipients
+    options?: ThreadOptions
   ): Promise<CreatedThread> {
-    const formattedText = this.formatForFreeScoutEditor(text);
-    const body: {
-      type: 'note' | 'message' | 'customer';
-      text: string;
-      user?: number;
-      state?: 'draft' | 'published';
-      to?: string[];
-      cc?: string[];
-      bcc?: string[];
-    } = {
+    const body = {
       type,
-      text: formattedText,
+      text: this.formatForFreeScoutEditor(text),
+      user: userId,
+      state,
+      to: options?.to,
+      cc: options?.cc,
+      bcc: options?.bcc,
+      attachments: options?.attachments,
+      imported: options?.imported,
+      status: options?.status,
     };
-
-    if (userId) {
-      body.user = userId;
-    }
-
-    if (state) {
-      body.state = state;
-    }
-
-    if (recipients?.to !== undefined) {
-      body.to = recipients.to;
-    }
-
-    if (recipients?.cc !== undefined) {
-      body.cc = recipients.cc;
-    }
-
-    if (recipients?.bcc !== undefined) {
-      body.bcc = recipients.bcc;
-    }
 
     return this.request<CreatedThread>(
       `/conversations/${ticketId}/threads`,
       'POST',
       body,
-      parseCreatedThread
+      parseCreatedResource<CreatedThread>
     );
   }
 
@@ -452,9 +511,9 @@ export class FreeScoutAPI {
     ticketId: string,
     text: string,
     userId: number,
-    recipients?: FreeScoutRecipients
+    options?: ThreadOptions
   ): Promise<CreatedThread> {
-    return this.addThread(ticketId, 'message', text, userId, 'draft', recipients);
+    return this.addThread(ticketId, 'message', text, userId, 'draft', options);
   }
 
   async updateConversation(

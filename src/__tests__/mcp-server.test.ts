@@ -222,11 +222,11 @@ describe('buildServer', () => {
     vi.unstubAllEnvs();
   });
 
-  it('registers the nine tools without declared output schemas', () => {
+  it('registers the ten tools without declared output schemas', () => {
     const server = buildServer({ api: createApi() as never });
     const tools = registeredTools(server);
 
-    expect(Object.keys(tools)).toHaveLength(9);
+    expect(Object.keys(tools)).toHaveLength(10);
     expect(Object.values(tools).every((tool) => tool.outputSchema === undefined)).toBe(true);
   });
 
@@ -236,12 +236,16 @@ describe('buildServer', () => {
       'freescout_add_note',
       'freescout_update_ticket',
       'freescout_create_draft_reply',
+      "freescout_create_conversation",
       'freescout_tags',
     ];
     for (const [name, tool] of Object.entries(tools)) {
       expect(tool.annotations).toMatchObject({
         readOnlyHint: !writes.includes(name),
-        destructiveHint: name === 'freescout_update_ticket' || name === 'freescout_tags',
+        destructiveHint:
+          name === 'freescout_update_ticket' ||
+          name === 'freescout_tags' ||
+          name === "freescout_create_conversation",
         openWorldHint: true,
       });
     }
@@ -253,9 +257,11 @@ describe('buildServer', () => {
 
     const ticket = await execute(tools, 'freescout_get_ticket', { ticket: '#123' });
     const analysis = await execute(tools, 'freescout_analyze_ticket', { ticket: '123' });
+    const attachments = [{ fileName: "log.txt", mimeType: "text/plain", data: "SGk=" }];
     const note = await execute(tools, 'freescout_add_note', {
       ticket: '123',
       note: 'Investigating',
+      attachments,
     });
     const update = await execute(tools, 'freescout_update_ticket', {
       ticket: '123',
@@ -283,7 +289,7 @@ describe('buildServer', () => {
     const searchText = (search.content as Array<{ type: string; text: string }>)[0].text;
     expect(JSON.parse(searchText).totalCount).toBe(1);
     expect(mailboxes.structuredContent).toBeUndefined();
-    expect(api.addThread).toHaveBeenCalledWith('123', 'note', 'Investigating', 7);
+    expect(api.addThread).toHaveBeenCalledWith('123', 'note', 'Investigating', 7, undefined, { attachments });
     expect(api.updateConversation).toHaveBeenCalledWith('123', {
       status: 'pending',
       assignTo: 11,
@@ -314,10 +320,10 @@ describe('buildServer without FreeScout credentials', () => {
     vi.unstubAllGlobals();
   });
 
-  it('builds the server and registers all nine tools', () => {
+  it('builds the server and registers all ten tools', () => {
     const tools = registeredTools(buildServer());
 
-    expect(Object.keys(tools)).toHaveLength(9);
+    expect(Object.keys(tools)).toHaveLength(10);
   });
 
   it.each([
@@ -325,6 +331,7 @@ describe('buildServer without FreeScout credentials', () => {
     ['freescout_analyze_ticket', { ticket: '123' }],
     ['freescout_add_note', { ticket: '123', note: 'Investigating' }],
     ['freescout_update_ticket', { ticket: '123', status: 'closed' }],
+    ["freescout_create_conversation", { mailboxId: 1, subject: "Hi", customerEmail: "a@b.co", text: "Hi" }],
     ['freescout_create_draft_reply', { ticket: '123', replyText: 'Hello' }],
     ['freescout_get_ticket_context', { ticket: '123' }],
     ['freescout_search_tickets', { subject: 'checkout' }],

@@ -13,13 +13,14 @@ Based on research and the MCP community standards:
 ### Implemented
 
 - **MCP server factory and lifecycle** (`src/__tests__/mcp-server.test.ts`, `src/__tests__/stdio-lifecycle.test.ts`)
-  - Eight registered tools with Zod 4 input schemas
+  - Ten registered tools with Zod 4 input schemas
   - 2025 legacy and 2026 stdio factory coverage
   - Parent-process watchdog and SIGINT/SIGTERM shutdown behavior
 
 - **FreeScout API Tests** (`src/__tests__/freescout-api.test.ts`)
   - API client initialization
   - Conversation fetching with retry logic
+  - Draft creation with attachments and verification of the saved message
   - Search with explicit filters
   - Update operations
   - Schema validation (Conversation, Thread, Customer)

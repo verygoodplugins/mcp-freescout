@@ -1,5 +1,10 @@
 import { FreeScoutAPI } from '../freescout-api.js';
-import { CreateConversationSchema, ConversationSchema, ThreadSchema, CustomerSchema } from '../types.js';
+import {
+  CreateConversationInputSchema,
+  ConversationSchema,
+  ThreadSchema,
+  CustomerSchema,
+} from '../types.js';
 import { vi } from 'vitest';
 
 // Mock fetch globally
@@ -473,52 +478,54 @@ describe('FreeScoutAPI', () => {
     });
   });
 
-  describe("createConversation", () => {
+  describe('createConversation', () => {
     const input = {
-      ...CreateConversationSchema.parse({
+      ...CreateConversationInputSchema.parse({
         mailboxId: 2,
-        subject: "Welcome",
-        customerEmail: "client@example.org",
-        text: "**Hello**",
-        cc: ["team@example.org"],
-        bcc: ["audit@example.org"],
-        attachments: [{ fileName: "hello.txt", mimeType: "text/plain", data: "SGk=" }],
-        status: "active",
+        subject: 'Welcome',
+        customerEmail: 'client@example.org',
+        text: '**Hello**',
+        cc: ['team@example.org'],
+        bcc: ['audit@example.org'],
+        attachments: [{ fileName: 'hello.txt', mimeType: 'text/plain', data: 'SGk=' }],
+        status: 'active',
         assignTo: 4,
       }),
       userId: 7,
     };
 
-    it("creates just one draft message and checks the saved state without another write", async () => {
+    it('creates just one draft message and checks the saved state without another write', async () => {
       mockFetch
-        .mockResolvedValueOnce(new Response(null, { status: 201, headers: { "Resource-ID": "12" } }))
+        .mockResolvedValueOnce(
+          new Response(null, { status: 201, headers: { 'Resource-ID': '12' } })
+        )
         .mockResolvedValueOnce(
           Response.json({
             id: 12,
-            state: "published",
-            _embedded: { threads: [{ id: 15, type: "message", state: "draft" }] },
+            state: 'published',
+            _embedded: { threads: [{ id: 15, type: 'message', state: 'draft' }] },
           })
         );
 
-      await expect(api.createConversation(input)).resolves.toEqual({ ticketId: "12", draftId: 15 });
+      await expect(api.createConversation(input)).resolves.toEqual({ ticketId: '12', draftId: 15 });
       expect(mockFetch).toHaveBeenCalledTimes(2);
       const [[url, create], [readUrl, read]] = mockFetch.mock.calls;
       expect(url).toBe(`${mockBaseUrl}/api/conversations`);
-      expect(create.method).toBe("POST");
+      expect(create.method).toBe('POST');
       expect(JSON.parse(create.body)).toEqual({
-        type: "email",
+        type: 'email',
         mailboxId: 2,
-        subject: "Welcome",
+        subject: 'Welcome',
         customer: { email: input.customerEmail },
-        status: "active",
+        status: 'active',
         assignTo: 4,
         imported: true,
         threads: [
           {
-            type: "message",
+            type: 'message',
             user: 7,
-            text: expect.stringContaining("<strong>Hello</strong>"),
-            state: "draft",
+            text: expect.stringContaining('<strong>Hello</strong>'),
+            state: 'draft',
             to: [input.customerEmail],
             cc: input.cc,
             bcc: input.bcc,
@@ -527,39 +534,39 @@ describe('FreeScoutAPI', () => {
         ],
       });
       expect(readUrl).toBe(`${url}/12?embed=threads`);
-      expect(read.method).toBe("GET");
+      expect(read.method).toBe('GET');
     });
 
-    it("never replays an ambiguous first request", async () => {
+    it('never replays an ambiguous first request', async () => {
       mockFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-      await expect(api.createConversation(input)).rejects.toThrow("Check for an existing ticket");
+      await expect(api.createConversation(input)).rejects.toThrow('Check for an existing ticket');
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
-    it("does not claim a draft when FreeScout reports a published message", async () => {
+    it('does not claim a draft when FreeScout reports a published message', async () => {
       mockFetch
         .mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }))
         .mockResolvedValueOnce(
           Response.json({
             id: 12,
-            _embedded: { threads: [{ id: 15, type: "message", state: "published" }] },
+            _embedded: { threads: [{ id: 15, type: 'message', state: 'published' }] },
           })
         );
       await expect(api.createConversation(input)).rejects.toThrow(/ticket #12.*could not verify/);
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
-    it("stops if the new ticket has no usable ID", async () => {
+    it('stops if the new ticket has no usable ID', async () => {
       mockFetch.mockResolvedValueOnce(new Response(null, { status: 201 }));
-      await expect(api.createConversation(input)).rejects.toThrow("without returning a usable ID");
+      await expect(api.createConversation(input)).rejects.toThrow('without returning a usable ID');
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
 
-    it("reports the existing ticket if readback fails", async () => {
+    it('reports the existing ticket if readback fails', async () => {
       mockFetch
         .mockResolvedValueOnce(Response.json({ id: 12 }, { status: 201 }))
         .mockResolvedValueOnce(new Response(null, { status: 403 }));
-      await expect(api.createConversation(input)).rejects.toThrow("Created ticket #12");
+      await expect(api.createConversation(input)).rejects.toThrow('Created ticket #12');
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });

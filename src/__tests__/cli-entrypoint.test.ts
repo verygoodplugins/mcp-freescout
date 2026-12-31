@@ -150,33 +150,30 @@ it('answers initialize and tools/list without FreeScout credentials, then report
     );
 
     const listed = await request(2, 'tools/list', {});
-    const tools = (listed.result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
-    expect(tools).toHaveLength(10);
-    expect(tools).toContain('freescout_tags');
-    expect(tools).toContain('freescout_get_mailboxes');
-
-    const conversation = {
-      mailboxId: 1,
-      customerEmail: "customer@example.org",
-      subject: "Welcome",
-      text: "Hello",
+    const { tools } = listed.result as {
+      tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[];
     };
-    const publish = await request(6, "tools/call", {
-      name: "freescout_create_conversation",
-      arguments: { ...conversation, draft: false },
-    });
-    expect(publish).toMatchObject({ result: { isError: true } });
-    expect(JSON.stringify(publish)).toContain("draft");
+    const names = tools.map((tool) => tool.name);
+    expect(names).toHaveLength(10);
+    expect(names).toContain('freescout_tags');
+    expect(names).toContain('freescout_get_mailboxes');
 
-    const invalidUpload = await request(5, "tools/call", {
-      name: "freescout_create_conversation",
+    const createConversation = tools.find((tool) => tool.name === 'freescout_create_conversation');
+    expect(createConversation?.inputSchema.properties).toHaveProperty('attachments');
+    expect(createConversation?.inputSchema.properties).not.toHaveProperty('draft');
+
+    const invalidUpload = await request(5, 'tools/call', {
+      name: 'freescout_create_conversation',
       arguments: {
-        ...conversation,
-        attachments: [{ fileName: "hello.txt", mimeType: "text/plain", data: "bad!" }],
+        mailboxId: 1,
+        customerEmail: 'customer@example.org',
+        subject: 'Welcome',
+        text: 'Hello',
+        attachments: [{ fileName: 'hello.txt', mimeType: 'text/plain', data: 'bad!' }],
       },
     });
     expect(invalidUpload).toMatchObject({ result: { isError: true } });
-    expect(JSON.stringify(invalidUpload)).toContain("attachments");
+    expect(JSON.stringify(invalidUpload)).toContain('attachments');
 
     const invalidTags = await request(4, 'tools/call', {
       name: 'freescout_tags',

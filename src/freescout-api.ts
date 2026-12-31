@@ -1,5 +1,5 @@
 import type {
-  CreateConversation,
+  CreateConversationInput,
   FreeScoutConversation,
   FreeScoutApiResponse,
   FreeScoutRecipients,
@@ -18,7 +18,7 @@ interface RetryOptions {
 type CreatedThread = Omit<FreeScoutThread, 'id'> & { id?: number };
 
 interface ThreadOptions extends FreeScoutRecipients {
-  attachments?: CreateConversation["attachments"];
+  attachments?: CreateConversationInput['attachments'];
 }
 
 async function parseCreatedResource<T extends { id?: number }>(response: Response): Promise<T> {
@@ -379,8 +379,9 @@ export class FreeScoutAPI {
         throw error;
       }
     };
-    // A failed response can follow a successful POST. Replaying could send duplicate mail.
-    const result = method === "POST" ? await sendRequest() : await this.retryWithBackoff(sendRequest);
+    // A failed response can follow a successful POST. Replaying could create duplicate tickets or threads.
+    const result =
+      method === 'POST' ? await sendRequest() : await this.retryWithBackoff(sendRequest);
     if (result.kind === 'data') return result.data;
     // Write response parsing happens outside the retry loop: a successful
     // write must not be repeated because its response is malformed or incomplete.
@@ -407,14 +408,14 @@ export class FreeScoutAPI {
     return { ...conversation, _embedded: embedded };
   }
 
-  async createConversation(input: CreateConversation & { userId: number }) {
+  async createConversation(input: CreateConversationInput & { userId: number }) {
     const { mailboxId, type, subject, customerEmail, userId, status, assignTo, text } = input;
     // Suppress delivery even on instances that ignore the first thread's draft state.
     let conversation: { id?: number };
     try {
       conversation = await this.request<{ id?: number }>(
-        "/conversations",
-        "POST",
+        '/conversations',
+        'POST',
         {
           mailboxId,
           type,
@@ -425,8 +426,8 @@ export class FreeScoutAPI {
           imported: true,
           threads: [
             {
-              type: "message",
-              state: "draft",
+              type: 'message',
+              state: 'draft',
               user: userId,
               text: this.formatForFreeScoutEditor(text),
               to: input.to ?? [customerEmail],
@@ -440,15 +441,15 @@ export class FreeScoutAPI {
       );
     } catch (error) {
       throw new Error(
-        "Could not confirm conversation creation. Check for an existing ticket before retrying.",
+        'Could not confirm conversation creation. Check for an existing ticket before retrying.',
         { cause: error }
       );
     }
 
     const id = conversation?.id;
-    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) {
       throw new Error(
-        "FreeScout created the conversation without returning a usable ID. Find the existing ticket before retrying."
+        'FreeScout created the conversation without returning a usable ID. Find the existing ticket before retrying.'
       );
     }
     const ticketId = String(id);
@@ -466,9 +467,9 @@ export class FreeScoutAPI {
     }
     const threads = saved?._embedded?.threads;
     const messages = Array.isArray(threads)
-      ? threads.filter((thread) => thread?.type === "message")
+      ? threads.filter((thread) => thread?.type === 'message')
       : [];
-    if (saved?.id !== id || messages.length !== 1 || messages[0].state !== "draft") {
+    if (saved?.id !== id || messages.length !== 1 || messages[0].state !== 'draft') {
       throw new Error(
         `Created ticket #${ticketId} but could not verify a draft message. Check the ticket before taking further action.`
       );

@@ -241,7 +241,27 @@ Update ticket status and/or assignment.
 
 #### `freescout_create_conversation`
 
-Start a new ticket with a draft message for manual review. Supply `mailboxId`, `subject`, `customerEmail` and `text`. Markdown is converted to HTML as for draft replies.
+Start a new ticket with an unsent draft message for manual review. Markdown is converted to HTML as for draft replies.
+
+**Parameters**
+
+- `mailboxId` (required) selects the mailbox.
+- `subject` (required) sets the conversation subject.
+- `customerEmail` (required) identifies the customer.
+- `text` (required) contains the message body.
+- `type` (optional) defaults to `email` and also accepts `phone` or `chat`.
+- `userId` (optional) sets the author and defaults to `FREESCOUT_DEFAULT_USER_ID`.
+- `assignTo` (optional) assigns the ticket to an agent by ID.
+- `status` (optional) accepts `active`, `pending` or `closed`.
+- `to`, `cc` and `bcc` (optional) accept arrays of email addresses. `to` defaults to the customer email.
+- `attachments` (optional) accepts files with `fileName`, `mimeType` and raw base64 `data`. Local paths and URLs are unsupported.
+
+**Natural Language Examples**
+
+- "Draft a welcome email for client@example.org in mailbox 2."
+- "Start a new conversation with client@example.org and attach the onboarding guide for review."
+
+**Example**
 
 ```json
 {
@@ -253,10 +273,9 @@ Start a new ticket with a draft message for manual review. Supply `mailboxId`, `
 }
 ```
 
-- **This tool only creates drafts for manual sending.** The first and only thread is a message with `state: "draft"`. The ticket itself is published. The request uses `imported: true` to suppress outgoing email and notifications.
-- `type` defaults to `email` and also accepts `phone` or `chat`. Set `status` to `active`, `pending` or `closed` and `assignTo` to an agent ID if needed. The author `userId` defaults to `FREESCOUT_DEFAULT_USER_ID`.
-- `to` defaults to the customer email. `to`, `cc` and `bcc` accept arrays of email addresses.
-- `attachments` accepts files with a filename, MIME type and raw base64 data. Local paths and URLs are unsupported.
+**Draft behavior**
+
+The ticket itself is published. Its first and only thread is a message with `state: "draft"`. The request uses `imported: true` to suppress outgoing email and notifications. Review and send the draft manually in FreeScout.
 
 The result includes `ticketId`, `draft: true` and `draftId` (null if unavailable). The server reads the ticket back to verify the message is a draft. If verification fails, inspect the existing ticket before retrying to avoid duplicates.
 
@@ -671,7 +690,7 @@ The `freescout_search_tickets` tool has been redesigned with explicit filter par
 
 ### Automatic Retries
 
-The server now automatically retries failed requests with exponential backoff. No configuration needed - it just works more reliably.
+The server automatically retries transient failures on reads and updates with exponential backoff. It skips retries for POST requests to prevent duplicate tickets and threads.
 
 ## Troubleshooting
 
@@ -682,7 +701,7 @@ The server now automatically retries failed requests with exponential backoff. N
 - Verify your FreeScout URL includes the protocol (https://)
 - Check API key permissions in FreeScout
 - Ensure your FreeScout instance has API access enabled
-- **New in v2.0**: The server will automatically retry transient connection errors
+- Check for an existing ticket or thread before retrying a failed creation request.
 
 #### Ticket Parsing Issues
 
@@ -692,9 +711,8 @@ The server now automatically retries failed requests with exponential backoff. N
 
 #### Rate Limiting (429 Errors)
 
-- **New in v2.0**: The server automatically detects rate limits and backs off
-- Retry logic includes exponential backoff with jitter
-- No manual intervention needed
+- The server retries rate-limited reads and updates with exponential backoff and jitter.
+- If ticket or thread creation fails, check FreeScout before trying again.
 
 ## Contributing
 
